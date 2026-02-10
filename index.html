@@ -1,0 +1,520 @@
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { 
+  Beaker, 
+  Zap, 
+  CheckCircle2, 
+  ChevronRight, 
+  Info, 
+  Share2, 
+  RotateCcw,
+  Activity,
+  Settings2,
+  Microscope,
+  MousePointer2,
+  PenTool,
+  Eraser
+} from 'lucide-react';
+
+const METALS = {
+  Zn: { 
+    name: 'Kẽm (Zinc)', 
+    symbol: 'Zn',
+    potential: -0.76, 
+    color: '#94a3b8', 
+    ion: 'Zn²⁺', 
+    charge: 2,
+    solution: 'ZnSO₄',
+    baseColor: '180, 210, 230', 
+    isColored: false
+  },
+  Cu: { 
+    name: 'Đồng (Copper)', 
+    symbol: 'Cu',
+    potential: 0.34, 
+    color: '#ea580c', 
+    ion: 'Cu²⁺', 
+    charge: 2,
+    solution: 'CuSO₄',
+    baseColor: '29, 78, 216', 
+    isColored: true
+  },
+  Mg: { 
+    name: 'Magiê (Magnesium)', 
+    symbol: 'Mg',
+    potential: -2.37, 
+    color: '#cbd5e1', 
+    ion: 'Mg²⁺', 
+    charge: 2,
+    solution: 'MgSO₄',
+    baseColor: '180, 210, 230', 
+    isColored: false
+  },
+  Ag: { 
+    name: 'Bạc (Silver)', 
+    symbol: 'Ag',
+    potential: 0.80, 
+    color: '#e2e8f0', 
+    ion: 'Ag⁺', 
+    charge: 1,
+    solution: 'AgNO₃',
+    baseColor: '180, 210, 230', 
+    isColored: false
+  },
+  Fe: { 
+    name: 'Sắt (Iron)', 
+    symbol: 'Fe',
+    potential: -0.44, 
+    color: '#475569', 
+    ion: 'Fe²⁺', 
+    charge: 2,
+    solution: 'FeSO₄',
+    baseColor: '34, 197, 94', 
+    isColored: true
+  },
+};
+
+const STEPS = [
+  { id: 1, title: 'B1: Chuẩn bị' },
+  { id: 2, title: 'B2: Điện cực' },
+  { id: 3, title: 'B3: Cầu muối' },
+  { id: 4, title: 'B4: Đấu dây' },
+];
+
+const App = () => {
+  const [currentStep, setCurrentStep] = useState(1);
+  const [anodeKey, setAnodeKey] = useState('Zn');
+  const [cathodeKey, setCathodeKey] = useState('Cu');
+  const [time, setTime] = useState(0);
+  const [reactionProgress, setReactionProgress] = useState(0);
+  const [showMicroView, setShowMicroView] = useState(true);
+  
+  const svgRef = useRef(null);
+  
+  // Drawing/Annotation State
+  const [isDrawingMode, setIsDrawingMode] = useState(false);
+  const [lines, setLines] = useState([]); 
+  const [currentLine, setCurrentLine] = useState([]);
+  const [isDrawing, setIsDrawing] = useState(false);
+
+  const anode = METALS[anodeKey];
+  const cathode = METALS[cathodeKey];
+
+  const emf = useMemo(() => {
+    return (cathode.potential - anode.potential).toFixed(2);
+  }, [anode, cathode]);
+
+  const isCircuitComplete = currentStep >= 4;
+
+  useEffect(() => {
+    let interval;
+    if (isCircuitComplete) {
+      interval = setInterval(() => {
+        setTime(prev => (prev + 1) % 100);
+        setReactionProgress(prev => Math.min(prev + 0.0015, 1.2)); 
+      }, 50);
+    }
+    return () => clearInterval(interval);
+  }, [isCircuitComplete]);
+
+  const resetLab = () => {
+    setCurrentStep(1);
+    setReactionProgress(0);
+    setLines([]); 
+  };
+
+  const completeStep = (stepId) => {
+    if (stepId === currentStep && stepId < 4) {
+      setCurrentStep(stepId + 1);
+    } else if (stepId === 4) {
+      setCurrentStep(4);
+    }
+  };
+
+  const getSvgCoordinates = (e) => {
+    const svg = svgRef.current;
+    if (!svg) return { x: 0, y: 0 };
+    const CTM = svg.getScreenCTM();
+    if (!CTM) return { x: 0, y: 0 };
+    return {
+      x: (e.clientX - CTM.e) / CTM.a,
+      y: (e.clientY - CTM.f) / CTM.d
+    };
+  };
+
+  const handlePointerDown = (e) => {
+    if (!isDrawingMode) return;
+    e.target.setPointerCapture(e.pointerId);
+    const { x, y } = getSvgCoordinates(e);
+    setIsDrawing(true);
+    setCurrentLine([{ x, y }]);
+  };
+
+  const handlePointerMove = (e) => {
+    if (!isDrawingMode || !isDrawing) return;
+    const { x, y } = getSvgCoordinates(e);
+    setCurrentLine(prev => [...prev, { x, y }]);
+  };
+
+  const handlePointerUp = (e) => {
+    if (!isDrawingMode || !isDrawing) return;
+    e.target.releasePointerCapture(e.pointerId);
+    setIsDrawing(false);
+    if (currentLine.length > 1) {
+      setLines(prev => [...prev, currentLine]);
+    }
+    setCurrentLine([]);
+  };
+
+  const getSolutionStyle = (metal, type) => {
+    const isAnode = type === 'anode';
+    let opacity = 0.5;
+    if (metal.isColored) {
+      if (isAnode) {
+        opacity = 0.3 + (Math.min(reactionProgress, 0.8) * 0.4); 
+      } else {
+        opacity = 0.6 - (Math.min(reactionProgress, 0.8) * 0.5); 
+      }
+    } else {
+       opacity = 0.35;
+    }
+    opacity = Math.max(0.1, Math.min(0.9, opacity));
+    return {
+      backgroundColor: `rgba(${metal.baseColor}, ${opacity})`,
+      borderTop: '1px solid rgba(255, 255, 255, 0.6)',
+      boxShadow: 'inset 0 10px 20px rgba(0,0,0,0.05)'
+    };
+  };
+
+  const pointsToPath = (points) => {
+    if (points.length === 0) return '';
+    const d = points.map((p, i) => (i === 0 ? `M ${p.x} ${p.y}` : `L ${p.x} ${p.y}`)).join(' ');
+    return d;
+  };
+
+  // --- WIRE CONFIGURATION ---
+  const VOLTMETER_ANODE_START = { x: 360, y: 135 }; 
+  const VOLTMETER_CATHODE_START = { x: 440, y: 135 };
+  const ANODE_TARGET = { x: 275, y: 170 }; // Top of anode electrode
+  const CATHODE_TARGET = { x: 525, y: 170 }; // Top of cathode electrode
+
+  const getWirePath = (start, end) => {
+    const cp1x = start.x;
+    const cp1y = start.y + 50; 
+    const cp2x = end.x;
+    const cp2y = end.y - 50; 
+    return `M ${start.x} ${start.y} C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${end.x} ${end.y}`;
+  };
+
+  const wirePathAnode = getWirePath(VOLTMETER_ANODE_START, ANODE_TARGET);
+  const wirePathCathode = getWirePath(VOLTMETER_CATHODE_START, CATHODE_TARGET);
+
+  return (
+    <div className="flex flex-col h-screen bg-slate-100 font-sans text-slate-800">
+      <header className="flex items-center justify-between px-6 py-2.5 bg-white border-b border-slate-200 shrink-0 z-50 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="p-1.5 bg-blue-600 rounded-lg text-white">
+            <Beaker size={20} />
+          </div>
+          <div>
+            <h1 className="text-base font-bold text-slate-900 leading-none">Mô phỏng Pin Galvani</h1>
+            <p className="text-[9px] text-slate-400 uppercase tracking-widest font-bold mt-1 tracking-tighter">Hóa học thực nghiệm v3.22</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+           <div className="hidden md:flex flex-col items-end mr-4">
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Suất điện động</span>
+              <span className="text-sm font-black text-blue-600 font-mono">{isCircuitComplete ? emf : '0.00'} V</span>
+           </div>
+          <button className="flex items-center gap-2 px-3 py-1.5 bg-blue-600 text-white rounded-full text-xs font-bold hover:bg-blue-700 transition-all shadow-md active:scale-95">
+            <Share2 size={12} /> Chia sẻ
+          </button>
+        </div>
+      </header>
+
+      <div className="flex flex-1 overflow-hidden">
+        <aside className="w-40 bg-white border-r border-slate-200 p-3 flex flex-col gap-3 shrink-0">
+          <h2 className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em] px-2 mb-1">QUY TRÌNH</h2>
+          <div className="flex flex-col gap-2">
+            {STEPS.map((step) => (
+              <button
+                key={step.id}
+                onClick={() => completeStep(step.id)}
+                disabled={step.id > currentStep}
+                className={`flex items-center gap-2 p-2.5 rounded-xl border transition-all text-left ${
+                  (currentStep === step.id && !isCircuitComplete) || (step.id === 4 && isCircuitComplete)
+                    ? 'bg-blue-50 border-blue-600/20 text-blue-700 shadow-sm ring-1 ring-blue-600/10'
+                    : currentStep > step.id 
+                    ? 'bg-green-50 border-green-200 text-green-700' 
+                    : 'bg-white border-slate-100 text-slate-300'
+                }`}
+              >
+                <div className={`flex-shrink-0 w-4 h-4 rounded-full flex items-center justify-center ${
+                  currentStep > step.id ? 'bg-green-500 text-white' : 'bg-slate-100'
+                }`}>
+                  {currentStep > step.id ? <CheckCircle2 size={10} /> : <span className="text-[9px] font-bold">{step.id}</span>}
+                </div>
+                <span className="text-[10px] font-bold leading-tight">{step.title}</span>
+              </button>
+            ))}
+          </div>
+          <button onClick={resetLab} className="mt-auto flex items-center justify-center gap-1.5 p-2 text-red-500 text-[10px] font-bold hover:bg-red-50 rounded-lg transition-all border border-transparent hover:border-red-100">
+            <RotateCcw size={12} /> Làm mới
+          </button>
+        </aside>
+
+        <main className="flex-1 bg-slate-50 p-4 relative overflow-hidden flex flex-col items-center justify-center select-none">
+          <div className="w-full h-full max-w-5xl bg-white rounded-[3rem] shadow-[0_20px_60px_rgba(0,0,0,0.06)] border border-white relative flex flex-col items-center p-6 overflow-hidden">
+            
+            <div className="absolute top-6 right-6 z-50 flex flex-col gap-2 bg-white/90 backdrop-blur-sm p-1.5 rounded-xl shadow-lg border border-slate-100">
+                <button 
+                    onClick={() => setIsDrawingMode(false)}
+                    className={`p-2 rounded-lg transition-all ${!isDrawingMode ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400 hover:bg-slate-100'}`}
+                    title="Chế độ Tương tác"
+                >
+                    <MousePointer2 size={18} />
+                </button>
+                <button 
+                    onClick={() => setIsDrawingMode(true)}
+                    className={`p-2 rounded-lg transition-all ${isDrawingMode ? 'bg-red-500 text-white shadow-md' : 'text-slate-400 hover:bg-slate-100'}`}
+                    title="Chế độ Vẽ (Ghi chú)"
+                >
+                    <PenTool size={18} />
+                </button>
+                <button 
+                    onClick={() => setLines([])}
+                    className="p-2 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-500 transition-all"
+                    title="Xóa tất cả hình vẽ"
+                >
+                    <Eraser size={18} />
+                </button>
+            </div>
+
+            <div className="w-[800px] h-[500px] relative">
+              
+              {/* VOLTMETER */}
+              <div className={`absolute top-[80px] left-1/2 -translate-x-1/2 z-40 transition-all duration-700 ${currentStep >= 4 ? 'opacity-100' : 'opacity-0 -translate-y-4'}`}>
+                <div className="w-24 h-14 bg-slate-800 rounded-lg shadow-lg border-2 border-slate-600 flex flex-col items-center justify-center relative">
+                  <div className={`font-mono text-xl font-bold tabular-nums transition-colors leading-none ${isCircuitComplete ? 'text-green-400' : 'text-slate-500'}`}>
+                    {isCircuitComplete ? emf : '0.00'}<span className="text-[9px] ml-0.5">V</span>
+                  </div>
+                  <div className="text-[7px] text-slate-500 font-black tracking-[0.2em] mt-1 uppercase">Vôn kế</div>
+                  {/* Terminals */}
+                  <div className="absolute -bottom-1.5 left-6 w-3 h-3 rounded-full bg-slate-950 border-2 border-slate-900 shadow-md z-10"></div>
+                  <div className="absolute -bottom-1.5 right-6 w-3 h-3 rounded-full bg-red-600 border-2 border-slate-900 shadow-md z-10"></div>
+                </div>
+              </div>
+
+              {/* WIRES AND DRAWINGS */}
+              <svg 
+                ref={svgRef}
+                className={`absolute inset-0 w-full h-full z-50 ${isDrawingMode ? 'pointer-events-auto cursor-crosshair' : 'pointer-events-none'}`} 
+                viewBox="0 0 800 500"
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+              >
+                {/* User Drawings */}
+                {lines.map((points, i) => (
+                    <path key={i} d={pointsToPath(points)} stroke="#ef4444" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" opacity="0.8" />
+                ))}
+                {currentLine.length > 0 && (
+                    <path d={pointsToPath(currentLine)} stroke="#ef4444" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" opacity="0.8" />
+                )}
+
+                {/* Circuit Wires - Only visible at Step 4 */}
+                {currentStep >= 4 && (
+                  <>
+                     {/* Anode Wire (Black) */}
+                     <path d={wirePathAnode} fill="none" stroke="#334155" strokeWidth="3" strokeLinecap="round" className="drop-shadow-sm opacity-90" />
+                     {/* Cathode Wire (Red) */}
+                     <path d={wirePathCathode} fill="none" stroke="#ef4444" strokeWidth="3" strokeLinecap="round" className="drop-shadow-sm opacity-90" />
+                     
+                     {/* Connection Clips */}
+                     <g transform={`translate(${ANODE_TARGET.x}, ${ANODE_TARGET.y})`}>
+                       <circle r="3" fill="#333" />
+                       <rect x="-4" y="-6" width="8" height="12" rx="2" fill="#333" />
+                     </g>
+                     <g transform={`translate(${CATHODE_TARGET.x}, ${CATHODE_TARGET.y})`}>
+                       <circle r="3" fill="#ef4444" />
+                       <rect x="-4" y="-6" width="8" height="12" rx="2" fill="#ef4444" />
+                     </g>
+
+                     {/* Electrons Animation */}
+                     {isCircuitComplete && Array.from({ length: 12 }).map((_, i) => (
+                        <React.Fragment key={i}>
+                            <circle r="2.5" fill="#fbbf24" className="filter drop-shadow-[0_0_3px_#f59e0b]" style={{ offsetPath: `path('${wirePathAnode}')`, animation: `flow 2s infinite linear`, animationDirection: 'reverse', animationDelay: `${i * -0.33}s` }} />
+                            <circle r="2.5" fill="#fbbf24" className="filter drop-shadow-[0_0_3px_#f59e0b]" style={{ offsetPath: `path('${wirePathCathode}')`, animation: `flow 2s infinite linear`, animationDelay: `${i * -0.33}s` }} />
+                        </React.Fragment>
+                    ))}
+                  </>
+                )}
+              </svg>
+
+              {/* Smaller and Lower Salt Bridge */}
+              <div className={`absolute top-[170px] left-1/2 -translate-x-1/2 w-[240px] h-[220px] z-20 pointer-events-none transition-all duration-1000 ${currentStep >= 3 ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-12'}`}>
+                <div className="w-full h-full relative filter drop-shadow-xl">
+                    <svg width="100%" height="100%" viewBox="0 0 240 220" className="overflow-visible">
+                        <defs>
+                            <linearGradient id="agarGradient" x1="0%" y1="0%" x2="0%" y2="100%">
+                                <stop offset="0%" stopColor="rgba(224, 242, 254, 0.4)" />
+                                <stop offset="100%" stopColor="rgba(186, 230, 253, 0.7)" />
+                            </linearGradient>
+                            <mask id="tubeMask">
+                                <path d="M 50 220 V 60 A 70 70 0 0 1 190 60 V 220 H 172 V 60 A 52 52 0 0 0 68 60 V 220 Z" fill="white" />
+                            </mask>
+                        </defs>
+                        <path d="M 50 220 V 60 A 70 70 0 0 1 190 60 V 220 H 172 V 60 A 52 52 0 0 0 68 60 V 220 Z" fill="url(#agarGradient)" stroke="#cbd5e1" strokeWidth="2" />
+                        <path d="M 53 210 V 60 A 67 67 0 0 1 187 60 V 70" fill="none" stroke="rgba(255,255,255,0.6)" strokeWidth="3" strokeLinecap="round" />
+                        {isCircuitComplete && (
+                            <g mask="url(#tubeMask)">
+                                <g className="animate-ion-flow-down-left">
+                                    <circle cx="120" cy="25" r="7" fill="#dcfce7" stroke="#22c55e" strokeWidth="1" />
+                                    <text x="120" y="25" textAnchor="middle" dy="2.5" fontSize="6" fontWeight="bold" fill="#15803d">Cl⁻</text>
+                                </g>
+                                <g className="animate-ion-flow-down-right">
+                                    <circle cx="120" cy="25" r="7" fill="#f3e8ff" stroke="#a855f7" strokeWidth="1" />
+                                    <text x="120" y="25" textAnchor="middle" dy="2.5" fontSize="6" fontWeight="bold" fill="#7e22ce">K⁺</text>
+                                </g>
+                            </g>
+                        )}
+                    </svg>
+                </div>
+              </div>
+
+              {/* Anode Beaker - Left: 195 */}
+              <div className="absolute top-[200px] left-[195px] w-40 h-52 group">
+                  {currentStep >= 2 && (
+                    <div 
+                      className="absolute left-1/2 -translate-x-1/2 -top-10 w-8 h-[100%] rounded-t-sm shadow-xl z-0 flex flex-col items-center justify-end pb-3 border-x border-t border-slate-300" 
+                      style={{ 
+                        backgroundColor: anode.color, 
+                        backgroundImage: 'linear-gradient(to right, rgba(0,0,0,0.15), transparent, rgba(255,255,255,0.4))',
+                        clipPath: isCircuitComplete ? `polygon(0% 0%, 100% 0%, 100% 28%, ${100 - Math.min(reactionProgress * 30, 40)}% 100%, ${Math.min(reactionProgress * 30, 40)}% 100%, 0% 28%)` : 'none', 
+                        transition: 'clip-path 0.2s linear' 
+                      }} 
+                    >
+                      <div className="absolute -top-3 w-1.5 h-3 bg-slate-400 rounded-t-sm border border-slate-500"></div>
+                      <span className="text-[10px] font-black text-white drop-shadow-md tracking-tighter">{anodeKey}</span>
+                    </div>
+                  )}
+                  {isCircuitComplete && (
+                    <div className="absolute -top-24 w-full flex flex-col items-center animate-fade-in z-50">
+                      <span className="text-[9px] font-black text-red-500 mb-1 px-2 py-0.5 bg-red-50 rounded border border-red-100 shadow-sm">ANODE (-)</span>
+                      <div className="bg-white/90 px-2 py-1 rounded shadow-sm border border-red-100 mb-1 font-mono text-[9px] font-bold text-red-600"> {anode.symbol} → {anode.ion} + {anode.charge}e⁻ </div>
+                      <div className="text-amber-500 text-[8px] font-bold animate-pulse uppercase flex items-center gap-1"> Oxi hóa <Zap size={8} /> </div>
+                    </div>
+                  )}
+                  <div className="w-full h-full border-x-[4px] border-b-[6px] border-slate-300/60 rounded-b-[2.5rem] relative overflow-hidden bg-gradient-to-br from-white/60 to-slate-100/30 shadow-inner backdrop-blur-[1px]">
+                    {currentStep >= 1 && (
+                      <div className="absolute bottom-0 w-full h-[72%] border-t transition-all duration-1000 ease-in-out" style={getSolutionStyle(anode, 'anode')} >
+                          {isCircuitComplete && showMicroView && Array.from({length: 6}).map((_, i) => (
+                                <div key={i} className="absolute w-2 h-2 rounded-full border border-slate-400 flex items-center justify-center animate-oxidize" style={{ backgroundColor: anode.color, left: '50%', top: '0%', animationDelay: `${i * 0.4}s` }} ><span className="text-[5px] text-white font-bold">+</span></div>
+                          ))}
+                          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 px-2.5 py-1 bg-white/95 rounded-md text-[8px] font-black text-slate-500 shadow-sm border border-slate-100 whitespace-nowrap z-20">{anode.solution}</div>
+                      </div>
+                    )}
+                  </div>
+              </div>
+
+              {/* Cathode Beaker - Left: 445 */}
+              <div className="absolute top-[200px] left-[445px] w-40 h-52 group">
+                  {currentStep >= 2 && (
+                    <>
+                      <div 
+                        className="absolute left-1/2 -translate-x-1/2 -top-10 w-8 h-[100%] rounded-t-sm shadow-xl z-0 flex flex-col items-center justify-end pb-3 border-x border-t border-slate-300" 
+                        style={{ backgroundColor: cathode.color, backgroundImage: 'linear-gradient(to right, rgba(0,0,0,0.15), transparent, rgba(255,255,255,0.4))' }} 
+                      >
+                         <div className="absolute -top-3 w-1.5 h-3 bg-slate-400 rounded-t-sm border border-slate-500"></div>
+                        <span className="text-[10px] font-black text-white drop-shadow-md tracking-tighter">{cathodeKey}</span>
+                      </div>
+                      {isCircuitComplete && (
+                        <div className="absolute left-1/2 -translate-x-1/2 top-[28%] h-[60%] w-8 z-0 opacity-90 rounded-sm pointer-events-none" style={{ backgroundColor: cathode.color, filter: 'brightness(1.2)', transform: `scaleX(${1 + Math.min(reactionProgress, 1.2) * 0.12})`, transition: 'transform 0.1s linear', boxShadow: '0 0 2px rgba(255,255,255,0.2)' }} >
+                           <div className="w-full h-full opacity-30 bg-[url('https://www.transparenttextures.com/patterns/rough-cloth-light.png')]"></div>
+                        </div>
+                      )}
+                    </>
+                  )}
+                  {isCircuitComplete && (
+                    <div className="absolute -top-24 w-full flex flex-col items-center animate-fade-in z-50">
+                      <span className="text-[9px] font-black text-blue-600 mb-1 px-2 py-0.5 bg-blue-50 rounded border border-blue-100 shadow-sm">CATHODE (+)</span>
+                      <div className="bg-white/90 px-2 py-1 rounded shadow-sm border border-blue-100 mb-1 font-mono text-[9px] font-bold text-blue-600"> {cathode.ion} + {cathode.charge}e⁻ → {cathode.symbol} </div>
+                      <div className="text-amber-500 text-[8px] font-bold animate-pulse uppercase flex items-center gap-1"> <Zap size={8} /> Khử </div>
+                    </div>
+                  )}
+                  <div className="w-full h-full border-x-[4px] border-b-[6px] border-slate-300/60 rounded-b-[2.5rem] relative overflow-hidden bg-gradient-to-br from-white/60 to-slate-100/30 shadow-inner backdrop-blur-[1px]">
+                    {currentStep >= 1 && (
+                      <div className="absolute bottom-0 w-full h-[72%] border-t transition-all duration-1000 ease-in-out" style={getSolutionStyle(cathode, 'cathode')} >
+                          {isCircuitComplete && showMicroView && Array.from({length: 6}).map((_, i) => (
+                                <div key={i} className="absolute w-2 h-2 rounded-full border border-blue-300 flex items-center justify-center animate-reduce" style={{ backgroundColor: 'rgba(255,255,255,0.8)', left: `${20 + Math.random() * 60}%`, top: `${30 + Math.random() * 40}%`, animationDelay: `${i * 0.5}s` }} ><span className="text-[5px] font-bold text-blue-600">+</span></div>
+                          ))}
+                          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 px-2.5 py-1 bg-white/95 rounded-md text-[8px] font-black text-slate-500 shadow-sm border border-slate-100 whitespace-nowrap z-20">{cathode.solution}</div>
+                      </div>
+                    )}
+                  </div>
+              </div>
+
+            </div>
+          </div>
+        </main>
+
+        <aside className="w-56 bg-white border-l border-slate-200 p-4 flex flex-col gap-5 shrink-0">
+          <section className="bg-slate-900 rounded-2xl p-4 text-white shadow-xl">
+            <h3 className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-3 flex items-center gap-2"> <Zap size={10} className="text-yellow-400" /> THÔNG SỐ PIN </h3>
+            <div className="flex items-baseline gap-1">
+              <span className={`text-3xl font-mono font-bold transition-colors ${isCircuitComplete ? 'text-green-400' : 'text-slate-500'}`}> {isCircuitComplete ? emf : '0.00'} </span>
+              <span className="text-sm font-bold text-slate-500 italic uppercase font-mono">V</span>
+            </div>
+            <div className="mt-3 flex items-center gap-1.5">
+              <div className={`w-2 h-2 rounded-full ${isCircuitComplete ? 'bg-green-500' : 'bg-slate-700'}`}></div>
+              <span className="text-[8px] font-bold uppercase text-slate-400 tracking-tighter">{isCircuitComplete ? 'Mạch kín' : 'Mạch hở'}</span>
+            </div>
+          </section>
+          <section className="flex flex-col gap-4">
+            <div className="flex items-center justify-between px-1">
+              <h3 className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2"> <Settings2 size={12} /> THIẾT LẬP </h3>
+              {currentStep > 1 && <span className="text-[8px] bg-amber-100 text-amber-600 px-1.5 py-0.5 rounded font-black tracking-tighter uppercase">Khóa</span>}
+            </div>
+            <div className="space-y-4">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[8px] font-black text-slate-500 uppercase flex justify-between"> Cực Trái (Anode) <span className="text-red-500 font-mono tracking-tighter">{anode.potential}V</span> </label>
+                <div className="relative">
+                  <select value={anodeKey} onChange={(e) => setAnodeKey(e.target.value)} disabled={currentStep > 1} className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-[11px] font-bold outline-none hover:border-blue-300 focus:border-blue-500 transition-all cursor-pointer disabled:bg-slate-100 disabled:cursor-not-allowed"> {Object.entries(METALS).map(([key, value]) => ( <option key={key} value={key}>{value.name}</option> ))} </select>
+                </div>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[8px] font-black text-slate-500 uppercase flex justify-between"> Cực Phải (Cathode) <span className="text-blue-500 font-mono tracking-tighter">{cathode.potential}V</span> </label>
+                <div className="relative">
+                  <select value={cathodeKey} onChange={(e) => setCathodeKey(e.target.value)} disabled={currentStep > 1} className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-[11px] font-bold outline-none hover:border-blue-300 focus:border-blue-500 transition-all cursor-pointer disabled:bg-slate-100 disabled:cursor-not-allowed"> {Object.entries(METALS).map(([key, value]) => ( <option key={key} value={key}>{value.name}</option> ))} </select>
+                </div>
+              </div>
+              <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
+                 <span className="text-[9px] font-bold text-slate-500 flex items-center gap-2"> <Microscope size={12} /> Hiển thị vi mô </span>
+                 <button onClick={() => setShowMicroView(!showMicroView)} className={`w-8 h-4 rounded-full transition-colors relative ${showMicroView ? 'bg-blue-600' : 'bg-slate-300'}`}> <div className={`absolute top-0.5 w-3 h-3 bg-white rounded-full transition-transform ${showMicroView ? 'left-4.5' : 'left-0.5'}`} style={{ left: showMicroView ? '18px' : '2px' }}></div> </button>
+              </div>
+            </div>
+          </section>
+          <section className="mt-auto bg-blue-50/50 rounded-2xl p-4 border border-blue-100/50">
+            <div className="flex items-center gap-2 text-blue-600 mb-2"> <Info size={14} /> <h3 className="text-[9px] font-black uppercase tracking-wider">Tương tác</h3> </div>
+            <p className="text-[9px] text-blue-800 leading-relaxed font-semibold"> Bấm vào công cụ vẽ để ghi chú. </p>
+          </section>
+        </aside>
+      </div>
+
+      <style>{`
+        .animate-fade-in { animation: fadeIn 0.6s forwards; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes flow { 0% { offset-distance: 0%; } 100% { offset-distance: 100%; } }
+        @keyframes ionFlowDownLeft { 0% { transform: translate(0, 0); opacity: 0; } 10% { opacity: 1; } 40% { transform: translate(-60px, 0); } 100% { transform: translate(-60px, 150px); opacity: 0; } }
+        @keyframes ionFlowDownRight { 0% { transform: translate(0, 0); opacity: 0; } 10% { opacity: 1; } 40% { transform: translate(60px, 0); } 100% { transform: translate(60px, 150px); opacity: 0; } }
+        .animate-ion-flow-down-left { animation: ionFlowDownLeft 3s infinite linear; }
+        .animate-ion-flow-down-right { animation: ionFlowDownRight 3s infinite linear; }
+        @keyframes oxidize { 0% { transform: translate(-50%, 0) scale(1); opacity: 1; } 100% { transform: translate(60px, 60px) scale(0.5); opacity: 0; } }
+        @keyframes reduce { 0% { opacity: 0; } 100% { transform: translate(-50px, -40px); opacity: 1; } }
+        .animate-oxidize { animation: oxidize 2.5s infinite ease-out; }
+        .animate-reduce { animation: reduce 3s infinite ease-in; }
+      `}</style>
+    </div>
+  );
+};
+
+export default App;
